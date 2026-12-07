@@ -1,0 +1,927 @@
+-- NARA HU|murder mystery 2 - Custom Mobile-Friendly UI
+-- ระบบ UI เดิมครบถ้วน (6 แท็บ + ดรอปดาวน์ผู้เล่นอัปเดตอัตโนมัติ + ปุ่มลอยเสริม + แถบปรับขนาด)
+-- รองรับ Executor ฝั่ง Client บนมือถือและคอมพิวเตอร์
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+if not LocalPlayer then
+	warn("NARA HU|murder mystery 2: ไม่พบ LocalPlayer; ต้องรันฝั่ง Client")
+	return
+end
+
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+for _, name in ipairs({"NARA_HU_MM2_Gui", "MM2_UltimateHub_Gui"}) do
+	local old = playerGui:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "NARA_HU_MM2_Gui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 1000
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local function round(obj, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = obj
+	return c
+end
+
+local function stroke(obj, color, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Color3.fromRGB(240, 240, 248)
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = obj
+	return s
+end
+
+local function anim(obj, props, duration)
+	TweenService:Create(
+		obj,
+		TweenInfo.new(duration or 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		props
+	):Play()
+end
+
+local function makeGradient(obj, c1, c2, rot)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, c1),
+		ColorSequenceKeypoint.new(1, c2),
+	})
+	g.Rotation = rot or 90
+	g.Parent = obj
+	return g
+end
+
+-- ============================================================================
+-- ปุ่มลอยเปิด-ปิด UI หลักตลอดเวลา (ลากและปล่อยจะไม่กดเปิด-ปิด / แตะครั้งเดียวถึงจะสลับ)
+-- ============================================================================
+local floatBtn = Instance.new("TextButton")
+floatBtn.Name = "AlwaysFloatingToggle"
+floatBtn.Size = UDim2.fromOffset(68, 38)
+floatBtn.Position = UDim2.new(0, 14, 0.36, 0)
+floatBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+floatBtn.AutoButtonColor = false
+floatBtn.Text = ""
+floatBtn.ZIndex = 50
+floatBtn.Parent = gui
+round(floatBtn, 11)
+local floatStroke = stroke(floatBtn, Color3.fromRGB(245, 245, 252), 1.3)
+makeGradient(floatBtn, Color3.fromRGB(32, 30, 44), Color3.fromRGB(15, 15, 20), 135)
+
+local floatDot = Instance.new("Frame")
+floatDot.Size = UDim2.fromOffset(7, 7)
+floatDot.Position = UDim2.new(0, 10, 0.5, -3.5)
+floatDot.BackgroundColor3 = Color3.fromRGB(115, 245, 170)
+floatDot.BorderSizePixel = 0
+floatDot.ZIndex = 51
+floatDot.Parent = floatBtn
+round(floatDot, 99)
+
+local floatLabel = Instance.new("TextLabel")
+floatLabel.BackgroundTransparency = 1
+floatLabel.Position = UDim2.fromOffset(21, 0)
+floatLabel.Size = UDim2.new(1, -25, 1, 0)
+floatLabel.Font = Enum.Font.GothamBold
+floatLabel.Text = "NARA"
+floatLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+floatLabel.TextSize = 12
+floatLabel.TextXAlignment = Enum.TextXAlignment.Left
+floatLabel.ZIndex = 51
+floatLabel.Parent = floatBtn
+
+-- ============================================================================
+-- หน้าต่างหลัก (ปรับขนาดได้อิสระเฉพาะมุมขวาล่าง / ลากย้ายได้ที่แถบด้านบน)
+-- ============================================================================
+local main = Instance.new("Frame")
+main.Name = "MainFrame"
+main.Position = UDim2.fromOffset(105, 45)
+main.Size = UDim2.fromOffset(380, 310)
+main.BackgroundColor3 = Color3.fromRGB(13, 13, 17)
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.ZIndex = 10
+main.Parent = gui
+round(main, 12)
+stroke(main, Color3.fromRGB(242, 242, 250), 1.3)
+makeGradient(main, Color3.fromRGB(19, 19, 25), Color3.fromRGB(11, 11, 15), 135)
+
+-- จัดตำแหน่งเริ่มต้นให้อยู่กลางจอตามขนาดหน้าจอจริง
+task.defer(function()
+	local cam = workspace.CurrentCamera
+	if cam then
+		local vp = cam.ViewportSize
+		main.Position = UDim2.fromOffset(
+			math.max(12, math.floor((vp.X - main.AbsoluteSize.X) * 0.5)),
+			math.max(12, math.floor((vp.Y - main.AbsoluteSize.Y) * 0.5))
+		)
+	end
+end)
+
+-- แถบด้านบน (TopBar)
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 38)
+topBar.BackgroundColor3 = Color3.fromRGB(22, 22, 29)
+topBar.BorderSizePixel = 0
+topBar.ZIndex = 12
+topBar.Parent = main
+round(topBar, 12)
+makeGradient(topBar, Color3.fromRGB(34, 32, 46), Color3.fromRGB(20, 20, 26), 90)
+
+local topFlat = Instance.new("Frame")
+topFlat.Size = UDim2.new(1, 0, 0, 12)
+topFlat.Position = UDim2.new(0, 0, 1, -12)
+topFlat.BackgroundColor3 = Color3.fromRGB(21, 21, 27)
+topFlat.BorderSizePixel = 0
+topFlat.ZIndex = 11
+topFlat.Parent = topBar
+
+local topLine = Instance.new("Frame")
+topLine.Size = UDim2.new(1, 0, 0, 1)
+topLine.Position = UDim2.new(0, 0, 1, -1)
+topLine.BackgroundColor3 = Color3.fromRGB(65, 65, 80)
+topLine.BorderSizePixel = 0
+topLine.ZIndex = 13
+topLine.Parent = topBar
+
+local badge = Instance.new("Frame")
+badge.Size = UDim2.fromOffset(9, 9)
+badge.Position = UDim2.new(0, 13, 0.5, -4.5)
+badge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+badge.BorderSizePixel = 0
+badge.ZIndex = 14
+badge.Parent = topBar
+round(badge, 99)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.BackgroundTransparency = 1
+titleLabel.Position = UDim2.fromOffset(29, 0)
+titleLabel.Size = UDim2.new(1, -68, 1, 0)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.Text = "NARA HU|murder mystery 2"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextSize = 13
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+titleLabel.ZIndex = 14
+titleLabel.Parent = topBar
+
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Name = "MinimizeButton"
+minimizeBtn.Size = UDim2.fromOffset(24, 24)
+minimizeBtn.Position = UDim2.new(1, -32, 0.5, -12)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+minimizeBtn.Text = "—"
+minimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+minimizeBtn.TextSize = 13
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.ZIndex = 15
+minimizeBtn.Parent = topBar
+round(minimizeBtn, 6)
+stroke(minimizeBtn, Color3.fromRGB(165, 165, 180), 0.9)
+
+-- ฟังก์ชันสลับเปิด/ปิดหน้าต่างหลัก
+local function setMainVisible(visible)
+	main.Visible = visible
+	if visible then
+		floatDot.BackgroundColor3 = Color3.fromRGB(115, 245, 170)
+		floatStroke.Color = Color3.fromRGB(245, 245, 252)
+	else
+		floatDot.BackgroundColor3 = Color3.fromRGB(255, 105, 115)
+		floatStroke.Color = Color3.fromRGB(190, 190, 205)
+	end
+end
+
+setMainVisible(true)
+minimizeBtn.Activated:Connect(function()
+	setMainVisible(false)
+end)
+
+-- ลากปุ่มลอย NARA (ถ้าขยับเกิน 6px จะนับเป็นการลากและไม่กดเปิด/ปิด UI; แตะนิ่งครั้งเดียวจึงจะสลับ)
+do
+	local dragging = false
+	local moved = false
+	local dragInput, dragStart, startPos
+
+	floatBtn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = floatBtn.Position
+			dragInput = input
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End and dragInput == input then
+					dragging = false
+					if not moved then
+						setMainVisible(not main.Visible)
+					end
+				end
+			end)
+		end
+	end)
+
+	floatBtn.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 6 then
+				moved = true
+			end
+			if moved then
+				floatBtn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + delta.X,
+					startPos.Y.Scale,
+					startPos.Y.Offset + delta.Y
+				)
+			end
+		end
+	end)
+end
+
+-- ลากหน้าต่างหลักเฉพาะที่ TopBar
+do
+	local dragging = false
+	local dragInput, dragStart, startPos
+
+	topBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = main.Position
+			dragInput = input
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End and dragInput == input then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	topBar.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			main.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+-- ============================================================================
+-- มุมขวาล่างสำหรับลากปรับความใหญ่ของ UI หลัก (ลากมุมนี้เท่านั้นถึงจะขยาย/ย่อ)
+-- ============================================================================
+local resizeGrip = Instance.new("TextButton")
+resizeGrip.Name = "BottomRightResize"
+resizeGrip.Size = UDim2.fromOffset(22, 22)
+resizeGrip.Position = UDim2.new(1, -22, 1, -22)
+resizeGrip.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+resizeGrip.Text = "◢"
+resizeGrip.TextColor3 = Color3.fromRGB(235, 235, 245)
+resizeGrip.TextSize = 11
+resizeGrip.Font = Enum.Font.GothamBold
+resizeGrip.AutoButtonColor = false
+resizeGrip.ZIndex = 30
+resizeGrip.Parent = main
+round(resizeGrip, 6)
+stroke(resizeGrip, Color3.fromRGB(160, 160, 178), 0.9)
+
+do
+	local resizing = false
+	local resizeInput, resizeStart, startSize
+	local MIN_W, MIN_H = 310, 245
+	local MAX_W, MAX_H = 680, 520
+
+	resizeGrip.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			resizing = true
+			resizeStart = input.Position
+			startSize = main.AbsoluteSize
+			resizeInput = input
+			resizeGrip.BackgroundColor3 = Color3.fromRGB(240, 240, 248)
+			resizeGrip.TextColor3 = Color3.fromRGB(15, 15, 20)
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End and resizeInput == input then
+					resizing = false
+					resizeGrip.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+					resizeGrip.TextColor3 = Color3.fromRGB(235, 235, 245)
+				end
+			end)
+		end
+	end)
+
+	resizeGrip.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			resizeInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if resizing and input == resizeInput then
+			local delta = input.Position - resizeStart
+			local newW = math.clamp(startSize.X + delta.X, MIN_W, MAX_W)
+			local newH = math.clamp(startSize.Y + delta.Y, MIN_H, MAX_H)
+			main.Size = UDim2.fromOffset(newW, newH)
+		end
+	end)
+end
+
+-- ============================================================================
+-- แถบแท็บซ้าย + พื้นที่เนื้อหาขวา (ระบบเดิม 6 แท็บ)
+-- ============================================================================
+local side = Instance.new("ScrollingFrame")
+side.Name = "SideTabs"
+side.Position = UDim2.fromOffset(0, 38)
+side.Size = UDim2.new(0, 108, 1, -38)
+side.BackgroundColor3 = Color3.fromRGB(17, 17, 22)
+side.BorderSizePixel = 0
+side.ScrollBarThickness = 2
+side.ScrollBarImageColor3 = Color3.fromRGB(160, 160, 175)
+side.CanvasSize = UDim2.new(0, 0, 0, 0)
+side.ZIndex = 11
+side.Parent = main
+
+local sideLine = Instance.new("Frame")
+sideLine.Size = UDim2.new(0, 1, 1, -38)
+sideLine.Position = UDim2.fromOffset(108, 38)
+sideLine.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
+sideLine.BorderSizePixel = 0
+sideLine.ZIndex = 12
+sideLine.Parent = main
+
+local sideLayout = Instance.new("UIListLayout")
+sideLayout.Padding = UDim.new(0, 6)
+sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sideLayout.Parent = side
+sideLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	side.CanvasSize = UDim2.new(0, 0, 0, sideLayout.AbsoluteContentSize.Y + 14)
+end)
+
+local sidePad = Instance.new("UIPadding")
+sidePad.PaddingTop = UDim.new(0, 8)
+sidePad.PaddingLeft = UDim.new(0, 7)
+sidePad.PaddingRight = UDim.new(0, 7)
+sidePad.PaddingBottom = UDim.new(0, 8)
+sidePad.Parent = side
+
+local content = Instance.new("Frame")
+content.Name = "ContentArea"
+content.Position = UDim2.fromOffset(109, 38)
+content.Size = UDim2.new(1, -109, 1, -38)
+content.BackgroundTransparency = 1
+content.ZIndex = 11
+content.Parent = main
+
+local tabNames = {"ฟังก์ชันหลัก", "ผู้เล่น", "ESP", "ปุ่มลอย", "TP", "Fling"}
+local pages, tabButtons = {}, {}
+
+for i, name in ipairs(tabNames) do
+	local b = Instance.new("TextButton")
+	b.Name = "Tab" .. i
+	b.Size = UDim2.new(1, 0, 0, 31)
+	b.BackgroundColor3 = i == 1 and Color3.fromRGB(242, 242, 248) or Color3.fromRGB(24, 24, 31)
+	b.Text = name
+	b.TextColor3 = i == 1 and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(205, 205, 215)
+	b.TextSize = 11
+	b.Font = Enum.Font.GothamBold
+	b.ZIndex = 12
+	b.Parent = side
+	round(b, 7)
+	stroke(b, i == 1 and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(68, 68, 82), 0.9)
+	tabButtons[i] = b
+
+	local p = Instance.new("ScrollingFrame")
+	p.Name = "Page" .. i
+	p.Size = UDim2.fromScale(1, 1)
+	p.BackgroundTransparency = 1
+	p.BorderSizePixel = 0
+	p.ScrollBarThickness = 3
+	p.ScrollBarImageColor3 = Color3.fromRGB(210, 210, 225)
+	p.CanvasSize = UDim2.new(0, 0, 0, 0)
+	p.Visible = i == 1
+	p.ZIndex = 12
+	p.Parent = content
+	pages[i] = p
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 7)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = p
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		p.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 24)
+	end)
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 9)
+	pad.PaddingLeft = UDim.new(0, 9)
+	pad.PaddingRight = UDim.new(0, 11)
+	pad.PaddingBottom = UDim.new(0, 20)
+	pad.Parent = p
+end
+
+local function selectTab(index)
+	for i, p in ipairs(pages) do
+		local isSelected = (i == index)
+		p.Visible = isSelected
+		anim(tabButtons[i], {
+			BackgroundColor3 = isSelected and Color3.fromRGB(242, 242, 248) or Color3.fromRGB(24, 24, 31)
+		}, 0.14)
+		tabButtons[i].TextColor3 = isSelected and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(205, 205, 215)
+		local st = tabButtons[i]:FindFirstChildOfClass("UIStroke")
+		if st then
+			st.Color = isSelected and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(68, 68, 82)
+		end
+	end
+end
+
+for i, b in ipairs(tabButtons) do
+	b.Activated:Connect(function()
+		selectTab(i)
+	end)
+end
+
+-- ============================================================================
+-- ตัวช่วยสร้างองค์ประกอบ UI (Section, Info, Action Button, Toggle Switch)
+-- ============================================================================
+local function section(parent, text)
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.new(1, 0, 0, 20)
+	label.Font = Enum.Font.GothamBold
+	label.Text = text
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.TextSize = 11.5
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.ZIndex = 13
+	label.Parent = parent
+	return label
+end
+
+local function info(parent, text)
+	local label = Instance.new("TextLabel")
+	label.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+	label.Size = UDim2.new(1, 0, 0, 36)
+	label.Font = Enum.Font.Gotham
+	label.Text = text
+	label.TextColor3 = Color3.fromRGB(210, 210, 222)
+	label.TextSize = 10.5
+	label.TextWrapped = true
+	label.ZIndex = 13
+	label.Parent = parent
+	round(label, 7)
+	stroke(label, Color3.fromRGB(70, 70, 84), 0.8)
+	return label
+end
+
+local function action(parent, text, callback)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, 0, 0, 34)
+	b.BackgroundColor3 = Color3.fromRGB(24, 24, 31)
+	b.Text = text
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.TextSize = 11
+	b.Font = Enum.Font.GothamSemibold
+	b.ZIndex = 13
+	b.Parent = parent
+	round(b, 7)
+	stroke(b, Color3.fromRGB(165, 165, 182), 0.9)
+
+	b.Activated:Connect(function()
+		anim(b, {BackgroundColor3 = Color3.fromRGB(240, 240, 248), TextColor3 = Color3.fromRGB(15, 15, 20)}, 0.08)
+		task.delay(0.11, function()
+			if b.Parent then
+				anim(b, {BackgroundColor3 = Color3.fromRGB(24, 24, 31), TextColor3 = Color3.fromRGB(255, 255, 255)}, 0.14)
+			end
+		end)
+		if callback then
+			callback()
+		end
+	end)
+	return b
+end
+
+local function toggle(parent, text, callback)
+	local holder = Instance.new("Frame")
+	holder.Size = UDim2.new(1, 0, 0, 36)
+	holder.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+	holder.ZIndex = 13
+	holder.Parent = parent
+	round(holder, 7)
+	stroke(holder, Color3.fromRGB(75, 75, 90), 0.85)
+
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromOffset(10, 0)
+	label.Size = UDim2.new(1, -58, 1, 0)
+	label.Font = Enum.Font.GothamSemibold
+	label.Text = text
+	label.TextColor3 = Color3.fromRGB(242, 242, 248)
+	label.TextSize = 11
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.ZIndex = 14
+	label.Parent = holder
+
+	local sw = Instance.new("TextButton")
+	sw.Size = UDim2.fromOffset(38, 20)
+	sw.Position = UDim2.new(1, -46, 0.5, -10)
+	sw.Text = ""
+	sw.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+	sw.ZIndex = 14
+	sw.Parent = holder
+	round(sw, 10)
+	stroke(sw, Color3.fromRGB(175, 175, 190), 0.8)
+
+	local dot = Instance.new("Frame")
+	dot.Size = UDim2.fromOffset(14, 14)
+	dot.Position = UDim2.fromOffset(3, 3)
+	dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	dot.ZIndex = 15
+	dot.Parent = sw
+	round(dot, 8)
+
+	local state = false
+	sw.Activated:Connect(function()
+		state = not state
+		anim(sw, {BackgroundColor3 = state and Color3.fromRGB(240, 240, 248) or Color3.fromRGB(50, 50, 60)}, 0.14)
+		anim(dot, {
+			Position = state and UDim2.new(1, -17, 0, 3) or UDim2.fromOffset(3, 3),
+			BackgroundColor3 = state and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(255, 255, 255)
+		}, 0.14)
+		if callback then
+			callback(state)
+		end
+	end)
+	return holder
+end
+
+-- ============================================================================
+-- แท็บที่ 1 - 3: ฟังก์ชันหลัก / ผู้เล่น / ESP
+-- ============================================================================
+section(pages[1], "MAIN FEATURES")
+info(pages[1], "NARA HU|murder mystery 2 โหลดสำเร็จ เลือกแท็บทางซ้ายเพื่อใช้งาน")
+toggle(pages[1], "ตัวเลือกตัวอย่าง 1")
+toggle(pages[1], "ตัวเลือกตัวอย่าง 2")
+action(pages[1], "ปุ่มทดสอบ UI", function()
+	print("NARA HU|murder mystery 2 UI button clicked")
+end)
+
+section(pages[2], "PLAYER")
+toggle(pages[2], "Noclip (UI demo)")
+toggle(pages[2], "Speed (UI demo)")
+toggle(pages[2], "Infinite Jump (UI demo)")
+
+section(pages[3], "ESP")
+toggle(pages[3], "3D Highlight (UI demo)")
+toggle(pages[3], "2D Box (UI demo)")
+toggle(pages[3], "Tracers (UI demo)")
+toggle(pages[3], "Name Tags (UI demo)")
+
+-- ============================================================================
+-- แท็บที่ 4: ปุ่มลอย (กดเพื่อเปิด/ปิดปุ่มลอยบนหน้าจอ + สไลเดอร์ปรับขนาดปุ่มลอยด้านล่างสุด)
+-- ============================================================================
+section(pages[4], "FLOATING BUTTONS")
+info(pages[4], "กดเพื่อแสดงหรือซ่อนปุ่มลอยบนหน้าจอ และปรับขนาดปุ่มด้วยสไลเดอร์ด้านล่างสุด")
+
+local quickButtons = {}
+local currentButtonScale = 1.0
+
+local function applyQuickButtonScale(scaleVal)
+	currentButtonScale = scaleVal
+	for _, btn in ipairs(quickButtons) do
+		if btn and btn.Parent then
+			btn.Size = UDim2.fromOffset(math.floor(96 * scaleVal), math.floor(38 * scaleVal))
+			btn.TextSize = math.clamp(math.floor(11 * scaleVal), 10, 22)
+		end
+	end
+end
+
+local function createOnScreenQuickButton(id, labelText, defaultPos)
+	local existing = gui:FindFirstChild("QuickFloat_" .. id)
+	if existing then
+		existing:Destroy()
+	end
+
+	local fBtn = Instance.new("TextButton")
+	fBtn.Name = "QuickFloat_" .. id
+	fBtn.Size = UDim2.fromOffset(math.floor(96 * currentButtonScale), math.floor(38 * currentButtonScale))
+	fBtn.Position = defaultPos
+	fBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+	fBtn.Text = labelText
+	fBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	fBtn.TextSize = math.clamp(math.floor(11 * currentButtonScale), 10, 22)
+	fBtn.Font = Enum.Font.GothamBold
+	fBtn.Visible = false
+	fBtn.ZIndex = 40
+	fBtn.Parent = gui
+	round(fBtn, 10)
+	stroke(fBtn, Color3.fromRGB(240, 240, 248), 1.2)
+	makeGradient(fBtn, Color3.fromRGB(30, 30, 42), Color3.fromRGB(14, 14, 19), 135)
+
+	-- ลากย้ายปุ่มลอยคำสั่งด่วนได้อิสระ
+	local dragging, moved = false, false
+	local dragInput, dragStart, startPos
+
+	fBtn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = fBtn.Position
+			dragInput = input
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End and dragInput == input then
+					dragging = false
+					if not moved then
+						print("NARA HU|murder mystery 2 -> Pressed:", labelText)
+					end
+				end
+			end)
+		end
+	end)
+
+	fBtn.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 6 then
+				moved = true
+			end
+			if moved then
+				fBtn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + delta.X,
+					startPos.Y.Scale,
+					startPos.Y.Offset + delta.Y
+				)
+			end
+		end
+	end)
+
+	table.insert(quickButtons, fBtn)
+	return fBtn
+end
+
+local gunFloat = createOnScreenQuickButton("Gun", "🔫 Gun", UDim2.new(1, -120, 0.32, 0))
+local tpGunFloat = createOnScreenQuickButton("TPGun", "⏳ TP Gun", UDim2.new(1, -120, 0.42, 0))
+local knifeFloat = createOnScreenQuickButton("Knife", "🔪 Knife", UDim2.new(1, -120, 0.52, 0))
+local killerFloat = createOnScreenQuickButton("Killer", "💀 Killer", UDim2.new(1, -120, 0.62, 0))
+
+toggle(pages[4], "🔫  Gun Button", function(on)
+	gunFloat.Visible = on
+end)
+toggle(pages[4], "⏳  TP Gun Button", function(on)
+	tpGunFloat.Visible = on
+end)
+toggle(pages[4], "🔪  Knife Button", function(on)
+	knifeFloat.Visible = on
+end)
+toggle(pages[4], "💀  Killer Button", function(on)
+	killerFloat.Visible = on
+end)
+
+-- สไลเดอร์ปรับขนาดปุ่มลอยอยู่ล่างสุดของแถบปุ่มลอย
+section(pages[4], "BUTTON SIZE SLIDER")
+do
+	local sliderCard = Instance.new("Frame")
+	sliderCard.Name = "ButtonSizeSliderCard"
+	sliderCard.Size = UDim2.new(1, 0, 0, 56)
+	sliderCard.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+	sliderCard.ZIndex = 13
+	sliderCard.Parent = pages[4]
+	round(sliderCard, 8)
+	stroke(sliderCard, Color3.fromRGB(160, 160, 178), 0.9)
+
+	local header = Instance.new("TextLabel")
+	header.BackgroundTransparency = 1
+	header.Position = UDim2.fromOffset(10, 5)
+	header.Size = UDim2.new(1, -20, 0, 18)
+	header.Font = Enum.Font.GothamBold
+	header.Text = "ขนาดปุ่มลอย: 100%"
+	header.TextColor3 = Color3.fromRGB(255, 255, 255)
+	header.TextSize = 11
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.ZIndex = 14
+	header.Parent = sliderCard
+
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.Position = UDim2.new(0, 12, 0, 33)
+	track.Size = UDim2.new(1, -24, 0, 8)
+	track.BackgroundColor3 = Color3.fromRGB(45, 45, 56)
+	track.BorderSizePixel = 0
+	track.ZIndex = 14
+	track.Parent = sliderCard
+	round(track, 99)
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.new(0.25, 0, 1, 0) -- 1.0x อยู่ช่วง 0.7x - 1.9x
+	fill.BackgroundColor3 = Color3.fromRGB(245, 245, 252)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 15
+	fill.Parent = track
+	round(fill, 99)
+
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Position = UDim2.new(0.25, 0, 0.5, 0)
+	knob.Size = UDim2.fromOffset(18, 18)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 16
+	knob.Parent = track
+	round(knob, 99)
+	stroke(knob, Color3.fromRGB(20, 20, 26), 1.5)
+
+	local hitArea = Instance.new("TextButton")
+	hitArea.BackgroundTransparency = 1
+	hitArea.Position = UDim2.new(0, -6, 0.5, -14)
+	hitArea.Size = UDim2.new(1, 12, 0, 28)
+	hitArea.Text = ""
+	hitArea.ZIndex = 17
+	hitArea.Parent = track
+
+	local MIN_SCALE, MAX_SCALE = 0.7, 1.9
+	local sliding = false
+	local slideInput = nil
+
+	local function updateFromScreenX(screenX)
+		local absPos = track.AbsolutePosition.X
+		local absWidth = math.max(track.AbsoluteSize.X, 1)
+		local alpha = math.clamp((screenX - absPos) / absWidth, 0, 1)
+		local newScale = MIN_SCALE + (MAX_SCALE - MIN_SCALE) * alpha
+		fill.Size = UDim2.new(alpha, 0, 1, 0)
+		knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+		header.Text = string.format("ขนาดปุ่มลอย: %d%%", math.floor(newScale * 100 + 0.5))
+		applyQuickButtonScale(newScale)
+	end
+
+	hitArea.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = true
+			slideInput = input
+			updateFromScreenX(input.Position.X)
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End and slideInput == input then
+					sliding = false
+				end
+			end)
+		end
+	end)
+
+	hitArea.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			slideInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if sliding and input == slideInput then
+			updateFromScreenX(input.Position.X)
+		end
+	end)
+end
+
+-- ============================================================================
+-- แท็บที่ 5 - 6: Dropdown เลือกผู้เล่นสำหรับ TP และ Fling (ระบบเดิมครบถ้วน)
+-- ============================================================================
+local function makePlayerDropdown(parent, heading)
+	section(parent, heading)
+	local selected = Instance.new("TextButton")
+	selected.Size = UDim2.new(1, 0, 0, 35)
+	selected.BackgroundColor3 = Color3.fromRGB(22, 22, 29)
+	selected.Text = "เลือกผู้เล่น  ▼"
+	selected.TextColor3 = Color3.fromRGB(255, 255, 255)
+	selected.TextSize = 11
+	selected.Font = Enum.Font.GothamSemibold
+	selected.ZIndex = 13
+	selected.Parent = parent
+	round(selected, 7)
+	stroke(selected, Color3.fromRGB(165, 165, 182), 0.9)
+
+	local list = Instance.new("ScrollingFrame")
+	list.Size = UDim2.new(1, 0, 0, 0)
+	list.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+	list.BorderSizePixel = 0
+	list.ScrollBarThickness = 3
+	list.ScrollBarImageColor3 = Color3.fromRGB(210, 210, 225)
+	list.Visible = false
+	list.CanvasSize = UDim2.new(0, 0, 0, 0)
+	list.ZIndex = 14
+	list.Parent = parent
+	round(list, 7)
+	stroke(list, Color3.fromRGB(130, 130, 148), 0.85)
+
+	local ll = Instance.new("UIListLayout")
+	ll.Padding = UDim.new(0, 3)
+	ll.Parent = list
+
+	local function refresh()
+		for _, child in ipairs(list:GetChildren()) do
+			if child:IsA("TextButton") or child:IsA("TextLabel") then
+				child:Destroy()
+			end
+		end
+		local count = 0
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer then
+				count += 1
+				local item = Instance.new("TextButton")
+				item.Size = UDim2.new(1, -6, 0, 30)
+				item.Position = UDim2.fromOffset(3, 0)
+				item.BackgroundColor3 = Color3.fromRGB(30, 30, 39)
+				item.Text = plr.DisplayName .. "  (@" .. plr.Name .. ")"
+				item.TextColor3 = Color3.fromRGB(240, 240, 248)
+				item.TextSize = 10
+				item.Font = Enum.Font.Gotham
+				item.ZIndex = 15
+				item.Parent = list
+				round(item, 5)
+				item.Activated:Connect(function()
+					selected.Text = plr.DisplayName .. "  ▼"
+					list.Visible = false
+					list.Size = UDim2.new(1, 0, 0, 0)
+				end)
+			end
+		end
+		list.CanvasSize = UDim2.new(0, 0, 0, count * 33)
+		if count == 0 then
+			local empty = Instance.new("TextLabel")
+			empty.Size = UDim2.new(1, 0, 0, 28)
+			empty.BackgroundTransparency = 1
+			empty.Text = "ไม่มีผู้เล่นอื่นในเซิร์ฟเวอร์"
+			empty.TextColor3 = Color3.fromRGB(180, 180, 192)
+			empty.TextSize = 10
+			empty.ZIndex = 15
+			empty.Parent = list
+			list.CanvasSize = UDim2.new(0, 0, 0, 28)
+		end
+	end
+
+	selected.Activated:Connect(function()
+		local open = not list.Visible
+		list.Visible = open
+		list.Size = UDim2.new(1, 0, 0, open and 115 or 0)
+		if open then
+			refresh()
+		end
+	end)
+
+	Players.PlayerAdded:Connect(function()
+		if list.Visible then
+			refresh()
+		end
+	end)
+	Players.PlayerRemoving:Connect(function()
+		if list.Visible then
+			refresh()
+		end
+	end)
+	return selected
+end
+
+makePlayerDropdown(pages[5], "TELEPORT TARGET (UI ONLY)")
+info(pages[5], "เลือกชื่อเพื่อทดสอบ Dropdown เท่านั้น ไม่มีการย้ายตัวละคร")
+action(pages[5], "Teleport (disabled demo)")
+
+makePlayerDropdown(pages[6], "FLING TARGET (UI ONLY)")
+info(pages[6], "เลือกชื่อเพื่อทดสอบ Dropdown เท่านั้น ไม่มีการผลักหรือรบกวนผู้เล่น")
+action(pages[6], "Fling (disabled demo)")
+
+print("NARA HU|murder mystery 2 loaded")
